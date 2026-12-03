@@ -298,7 +298,10 @@ void readAccelXY(int &x, int &y) {
 void sendAccelDebug() {
   compass.readAcc();
 
-  Serial1.print("ID=1,ACC_X=");
+  Serial1.print("ID=");
+  Serial1.print(ROBOT_ID);
+
+  Serial1.print(",ACC_X=");
   Serial1.print(compass.a.x);
 
   Serial1.print(",ACC_Y=");
