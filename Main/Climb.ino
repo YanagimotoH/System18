@@ -128,6 +128,14 @@ void resetClimbMission() {
   boundaryIgnoreUntil = 0;
 }
 
+// 機体固有のIDで通知を出す関数
+static void sendHillStatus(const char* status) {
+  Serial1.print("ID=");
+  Serial1.print(ROBOT_ID);
+  Serial1.print(",STATUS=");
+  Serial1.println(status);
+}
+
 // 山登りミッションを1周期進める
 void updateClimbMission() {
 
@@ -178,6 +186,8 @@ void updateClimbMission() {
           climbPhase = CLIMB_UP;
 
           Serial1.println("ID=1,STATUS=HILL_STARTED");
+          // ロボID：1以外でも山登りする場合
+          // Serial.println(sendHillStatus("HILL_STARTED"););
         }
       } else {
         detectStartTime = 0;
@@ -257,6 +267,7 @@ void updateClimbMission() {
       if (topCheckCount >= CLIMB_TOP_REQUIRED_SAMPLES) {
         stopMotors();
         Serial1.println("ID=1,STATUS=HILL_TOP");
+        // Serial.println(sendHillStatus("HILL_TOP"););
         // 山頂到達時にブザーを鳴らす
         tone(3, 1000, 500);
         delay(CLIMB_TOP_WAIT_TIME);
@@ -298,6 +309,7 @@ void updateClimbMission() {
       // 山登り終了をProcessingへ通知する
       hillMissionActive = false;
       Serial1.println("ID=1,STATUS=HILL_DONE");
+      // Serial.println(sendHillStatus("HILL_DONE"););
 
       // 通常の探索に戻る
       resetSearchPattern();

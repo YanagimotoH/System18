@@ -11,6 +11,7 @@ void readSensorData(int id) {
     String line = ports[id].readStringUntil('\n');
     // まだ改行までのデータが届いていない場合は次の処理へ進む
     if (line == null) continue;
+    // if (line == null) break;
     // 文字列の前後にある空白や改行を取り除く
     line = trim(line);
     // 空のデータの場合は処理しない
