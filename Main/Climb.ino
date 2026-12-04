@@ -22,7 +22,7 @@ static unsigned long topWaitStartTime = 0;
 static bool slopeDetected = false;
 
 // 山登り中のモーター速度
-const int CLIMB_FORWARD_SPEED = 130;
+const int CLIMB_FORWARD_SPEED = 180;
 
 // 方向補正の強さ
 const int CLIMB_STEER_DIVISOR = 40;
@@ -61,7 +61,7 @@ static bool uphillExperienced = false;
 const unsigned long CLIMB_TOP_SAMPLE_INTERVAL = 10;
 const int CLIMB_TOP_REQUIRED_SAMPLES = 2;
 // 山頂確認中の前進速度
-const int CLIMB_TOP_FORWARD_SPEED = 70;
+const int CLIMB_TOP_FORWARD_SPEED = 80;
 
 // 枠を検知した後の動作開始時間
 static unsigned long boundaryStartTime = 0;
