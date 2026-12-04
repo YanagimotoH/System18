@@ -316,3 +316,21 @@ void sendAccelDebug() {
   Serial1.print(",TIMEOUT=");
   Serial1.println(compass.timeoutOccurred() ? 1 : 0);
 }
+
+// 軽くする場合
+// ProcessingのAXとPITCHに使うX軸加速度を送信する。
+// void sendAccelDebug() {
+//   if (!compassReady) return;
+
+//   // 他のセンサー読み取りで残ったタイムアウトをクリアする。
+//   compass.timeoutOccurred();
+//   compass.readAcc();
+
+//   const bool timedOut = compass.timeoutOccurred();
+//   if (timedOut || compass.last_status != 0) return;
+
+//   Serial1.print("ID=");
+//   Serial1.print(ROBOT_ID);
+//   Serial1.print(",ACC_X=");
+//   Serial1.println(compass.a.x);
+// }

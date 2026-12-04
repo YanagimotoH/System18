@@ -233,15 +233,15 @@ void sendStatus() {
   static unsigned long lastSendTime = 0;
   if (millis() - lastSendTime < 200) return;
   lastSendTime = millis();
-  const float headingDeg = readHeadingDeg();
-
-  Serial.print("ID=");
-  Serial.print(ROBOT_ID);
-  Serial.print(",FACING=");
-  Serial.print(facingName(headingDeg));
-  Serial.print(",DELTA_DEG=");
-  if (headingDeg < 0.0f) Serial.println("NA");
-  else Serial.println(headingDeg);
+  // USB用
+  // const float headingDeg = readHeadingDeg();
+  // Serial.print("ID=");
+  // Serial.print(ROBOT_ID);
+  // Serial.print(",FACING=");
+  // Serial.print(facingName(headingDeg));
+  // Serial.print(",DELTA_DEG=");
+  // if (headingDeg < 0.0f) Serial.println("NA");
+  // else Serial.println(headingDeg);
 
   Serial1.print("ID=");
   Serial1.print(ROBOT_ID);
