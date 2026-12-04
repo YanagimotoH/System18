@@ -18,8 +18,12 @@ static float searchTravelHeadingDeg = NORTH_HEADING_DEG; // 探索で前進す�
 static bool avoidInitialized = false;
 static unsigned long avoidStartTime = 0;
 static unsigned long avoidTurnStartTime = 0;
+static unsigned long avoidForwardStartTime = 0;
+static bool avoidFromBlack = false;
+static const unsigned long BLACK_AVOID_STOP_MS = 1000UL;
+static const unsigned long BLACK_AVOID_FORWARD_MS = 2000UL;
 static float avoidTurnTargetDeg = -1.0f;    // 反対向きへの旋回目標（-1は旋回しない）
-static uint8_t avoidPhase = 0;              // 0:後退、1:180度旋回
+static uint8_t avoidPhase = 0;              // 0:停止または後退、1:180度旋回、2:前進
 static RobotState stateBeforeAvoid = SEARCH;
 
 // 探索の前進方向±SEARCH_FORWARD_SPREAD_DEGの範囲でランダムな前進方位を決める。
@@ -167,6 +171,7 @@ void beginAvoid(RobotState from) {
     avoidReentryCount = 0;
   }
   stateBeforeAvoid = from;
+  avoidFromBlack = sensors.floorColor == FLOOR_BLACK;
   avoidStartTime = millis();
   avoidTurnTargetDeg = -1.0f;
   avoidPhase = 0;
@@ -200,7 +205,8 @@ static void endAvoid() {
   }
 }
 
-// ラインを踏んだら、AVOID_BACK_MS 後退してから180度旋回する。
+// 黒枠では停止、180度旋回、前進の順に回避する。
+// その他のラインでは後退してから180度旋回する。
 // 回避後は回避前の状態に応じて続きの動作を変える。
 //   SEARCH/APPROACH: 探索の前進方向を旋回後の向き（反対向き）にして探索へ戻る
 //   CARRY          : ゴール方位へ向き直して運搬を再開する
@@ -211,16 +217,21 @@ void avoidObstacle() {
   const unsigned long now = millis();
 
   // 例外処理: 回避が長引いた場合は探索へ抜ける。
-  if (now - avoidStartTime >= AVOID_MAX_MS) {
+  const unsigned long maxAvoidMs =
+      AVOID_MAX_MS + (avoidFromBlack ? BLACK_AVOID_FORWARD_MS : 0UL);
+  if (now - avoidStartTime >= maxAvoidMs) {
     avoidEndTime = now;
     resumeSearch(); // 停止し、探索状態へ戻す（avoidInitializedも解除される）
     return;
   }
 
-  // 0: 一定時間後退
+  // 0: 黒枠では停止、その他のラインでは後退
   if (avoidPhase == 0) {
-    if (now - avoidStartTime < AVOID_BACK_MS) {
-      moveBackward(BACKWARD_SPEED);
+    const unsigned long initialPhaseMs =
+        avoidFromBlack ? BLACK_AVOID_STOP_MS : AVOID_BACK_MS;
+    if (now - avoidStartTime < initialPhaseMs) {
+      if (avoidFromBlack) stopMotors();
+      else moveBackward(BACKWARD_SPEED);
       return;
     }
     stopMotors();
@@ -237,14 +248,39 @@ void avoidObstacle() {
     return;
   }
 
+  // 2: 黒枠から離れる向きに前進
+  if (avoidPhase == 2) {
+    if (now - avoidForwardStartTime < BLACK_AVOID_FORWARD_MS) {
+      moveForward(FORWARD_SPEED);
+    } else {
+      endAvoid();
+    }
+    return;
+  }
+
   // 1: その場で180度旋回。終わらない場合は上限時間で打ち切る。
   bool turned;
   if (avoidTurnTargetDeg >= 0.0f) {
-    turned = turnToHeading(avoidTurnTargetDeg) ||
-             now - avoidTurnStartTime >= AVOID_TURN_TIMEOUT_MS;
+    turned = turnToHeading(avoidTurnTargetDeg);
+    if (!turned && now - avoidTurnStartTime >= AVOID_TURN_TIMEOUT_MS) {
+      if (avoidFromBlack) {
+        avoidEndTime = now;
+        resumeSearch();
+      } else {
+        endAvoid();
+      }
+      return;
+    }
   } else {
     rotateInPlace(ROTATE_SPEED);
     turned = now - avoidTurnStartTime >= ROTATE_180_TIME_MS;
   }
-  if (turned) endAvoid();
+  if (!turned) return;
+  if (avoidFromBlack) {
+    avoidForwardStartTime = millis();
+    avoidPhase = 2;
+    moveForward(FORWARD_SPEED);
+  } else {
+    endAvoid();
+  }
 }

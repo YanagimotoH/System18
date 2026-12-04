@@ -44,12 +44,12 @@ bool detectGoal() {
   static uint8_t ownColorSamples = 0;
 
   if (sensors.floorColor == MY_TEAM_COLOR) {
-    if (ownColorSamples < 3) ++ownColorSamples;
+    if (ownColorSamples < 5) ++ownColorSamples;
   } else {
     ownColorSamples = 0;
   }
 
-  if (ownColorSamples >= 3) {
+  if (ownColorSamples >= 5) {
     ownColorSamples = 0;
     goalReturnHeadingDeg = readHeadingDeg();
     return true;

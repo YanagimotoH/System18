@@ -10,10 +10,14 @@ void readSensorData(int id) {
     // 改行コードまでのデータを1行として読み取る
     String line = ports[id].readStringUntil('\n');
     // まだ改行までのデータが届いていない場合は次の処理へ進む
-    if (line == null) continue;
-    // if (line == null) break;
+    //if (line == null) continue;
+    if (line == null) break;
     // 文字列の前後にある空白や改行を取り除く
     line = trim(line);
+    // Ubuntuでの実行確認用
+    //if (line.contains("ACC_X") || line.contains("IMU_INIT")) {
+    //  println(portNames[id] + " expected ID=" + robotIds[id] + " | " + line);
+    //}
     // 空のデータの場合は処理しない
     if (line.length() == 0) continue;
     // カンマで区切り、各データに分割する

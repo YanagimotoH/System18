@@ -46,7 +46,8 @@ const int32_t COMPASS_CAL_MIN_RANGE = 50;         // 方位校正でXY各軸に�
 // 校正に失敗したときに使うロボット別の固定値。
 //   FIXED_ROTATE_180_TIME_MS : ROTATE_SPEEDで180度旋回するのにかかる時間[ms]
 //                              （方位校正に失敗したときの固定方位モード、および旋回時間全般に使用）
-// ★下記の数値は仮の値。各ロボットで実測した値に置き換えること。
+// 下記の数値は仮の値。各ロボットで実測した値に置き換えること。
+// 1=南北、2=西、3=東をゴールとする
 #if ROBOT_NUMBER == 1
   #define FIXED_ROTATE_180_TIME_MS 2000UL
 #elif ROBOT_NUMBER == 2
@@ -79,11 +80,11 @@ const float WEST_HEADING_DEG = 270.0f;
 // 運搬(CARRY)で向かうゴール方位。ここだけ変更し、上の北/東/南/西の固定値から選ぶ。
 // 地磁気センサの校正に成功した場合も、失敗して固定方位モードになった場合も同じ値を使う。
 #if ROBOT_NUMBER == 1
-const float CARRY_GOAL_HEADING_DEG = EAST_HEADING_DEG;  // 東 90°
+const float CARRY_GOAL_HEADING_DEG = SOUTH_HEADING_DEG;  // 南
 #elif ROBOT_NUMBER == 2
 const float CARRY_GOAL_HEADING_DEG = WEST_HEADING_DEG;  // 西 270°
 #elif ROBOT_NUMBER == 3
-const float CARRY_GOAL_HEADING_DEG = SOUTH_HEADING_DEG; // 南 180°
+const float CARRY_GOAL_HEADING_DEG = EAST_HEADING_DEG; // 東 
 #endif
 const float HEADING_TOLERANCE_DEG = 8.0f; // 1回の方位読み取りで旋回完了とする許容誤差
 const unsigned long SWEEP_150_TIME_MS =

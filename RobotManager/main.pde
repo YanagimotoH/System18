@@ -5,13 +5,13 @@ import processing.serial.*;
 Serial[] ports = new Serial[3];
 
 // 各Zumoが接続されているシリアルポート名
-String[] portNames = {"COM4", "COM6", "COM9"};
+String[] portNames = {"COM2", "COM7", "COM4"};
 
 // trueのロボットのみシリアル通信を行う
-boolean[] enabled = {false, false, true};
+boolean[] enabled = {true, true, true};
 
 // 各COMポートに接続するArduinoのID
-int[] robotIds = {2, 3, 1};
+int[] robotIds = {1, 2, 3};
 
 // 各ロボットの接続状態を管理する
 boolean[] connected = new boolean[3];
