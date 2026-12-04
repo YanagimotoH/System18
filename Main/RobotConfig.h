@@ -79,11 +79,11 @@ const float WEST_HEADING_DEG = 270.0f;
 // 運搬(CARRY)で向かうゴール方位。ここだけ変更し、上の北/東/南/西の固定値から選ぶ。
 // 地磁気センサの校正に成功した場合も、失敗して固定方位モードになった場合も同じ値を使う。
 #if ROBOT_NUMBER == 1
-const float CARRY_GOAL_HEADING_DEG = EAST_HEADING_DEG;  // 東 90°
+const float CARRY_GOAL_HEADING_DEG = EAST_HEADING_DEG;  
 #elif ROBOT_NUMBER == 2
-const float CARRY_GOAL_HEADING_DEG = WEST_HEADING_DEG;  // 西 270°
+const float CARRY_GOAL_HEADING_DEG = SOUTH_HEADING_DEG;  
 #elif ROBOT_NUMBER == 3
-const float CARRY_GOAL_HEADING_DEG = SOUTH_HEADING_DEG; // 南 180°
+const float CARRY_GOAL_HEADING_DEG = WEST_HEADING_DEG; 
 #endif
 const float HEADING_TOLERANCE_DEG = 8.0f; // 1回の方位読み取りで旋回完了とする許容誤差
 const unsigned long SWEEP_150_TIME_MS =
