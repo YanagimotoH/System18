@@ -104,12 +104,14 @@ bool isFixedHeadingMode(); // 固定方位モード（磁気センサ不使用�
 void fixedHeadingOnDrive(); // 固定方位モードで旋回が中断された分を方位推定へ反映する（drive()から呼ぶ）
 
 // ---- ライン接触時の回避 ----
-// 黒・赤・青のラインを踏んだら、AVOID_BACK_MS 後退してから180度旋回し、状態ごとの続きへ戻る。
-// （自チーム色のゴールは対象外。将来のライントレース追加を考え、動作は単純にしてある）
-const unsigned long AVOID_BACK_MS = 1000UL; // ライン検出後の後退時間
+// 黒・相手チーム色のラインを踏んだら、AVOID_STOP_MS 停止してから180度旋回し、状態ごとの続きへ進む。
+// （運搬中・ゴール処理中の自チーム色はゴールなので対象外。将来のライントレース追加を考え、動作は単純にしてある）
+const unsigned long AVOID_STOP_MS = 1000UL; // ライン検出後の停止時間
+// 回避の旋回後、まだ同じラインの上にいても再び回避に入らない猶予時間（ラインを抜けたら即解除）。
+const unsigned long AVOID_IGNORE_MS = 2000UL;
 const unsigned long AVOID_TURN_TIMEOUT_MS = ROTATE_180_TIME_MS * 2UL; // 180度旋回の上限時間
 // 例外処理: 回避(AVOID)がこの時間を超えたら、状態に関わらず強制的に探索(SEARCH)へ抜ける。
-const unsigned long AVOID_MAX_MS = AVOID_BACK_MS + AVOID_TURN_TIMEOUT_MS + 500UL;
+const unsigned long AVOID_MAX_MS = AVOID_STOP_MS + AVOID_TURN_TIMEOUT_MS + 500UL;
 // 回避が終わってからAVOID_REENTRY_MS以内に再びラインを踏むことがAVOID_REENTRY_MAX回続いたら、
 // 回避後は運搬・ゴール処理の続きに戻らず探索(SEARCH)へ抜ける（同じラインでの無限ループ防止）。
 const unsigned long AVOID_REENTRY_MS = 3000UL;
@@ -130,7 +132,8 @@ extern int motorR; // 右モーターの速度
 
 extern bool robotEnabled; // ロボットが有効かどうかを示すフラグ
 void resetSearchPattern(); // 探索パターンと探索用の状態を初期化する
-void resetCarryMotion(); // 運搬動作の状態を初期化する
+void resetCarryMotion(); // 運搬動作の状態を初期化する（ゴール方位への向き直しからやり直す）
+void resumeCarryStraight(); // 運搬を向き直しなしで再開する（今の向きのまま前進）
 void CalibrationColorSensor(); // 色センサの測定範囲を校正する
 void getRGB(float& r, float& g, float& b); // 校正値を使ってRGB値を取得する
 void updateColor(); // 色センサ値を取得して床面色を更新する
@@ -178,8 +181,10 @@ void sendStatus(); // ロボットID、状態、距離をシリアル送信す�
 void receiveCommand(); // シリアルからSTART/STOPコマンドを受信する
 
 // 運搬: 走行開始時の向きを0°として、CARRY_GOAL_HEADING_DEGへ正確に向いてから前進する。
+// 一度ゴール方位を向いたら、黒・相手色のラインを踏まない限り向きは変えない（途中の補正旋回なし）。
 const float CARRY_HEADING_TOLERANCE_DEG = HEADING_TOLERANCE_DEG; // 旋回完了とみなす許容誤差
-const float CARRY_REALIGN_DEG = 20.0f; // 前進中にゴール方位からこれ以上ずれたら止まって向き直す
+// 自チーム色を踏んだら、GOAL_FORWARD_MS だけ前進してカップを押し込み、その後は後退して戻る。
+const unsigned long GOAL_FORWARD_MS = 1000UL;
 // カップが前方(APPROACH_LIMIT_CM以内)にない状態がこの回数続いたら、カップを見失ったとみなして探索へ戻る。
 const uint8_t CUP_LOST_SAMPLES = 5;
 const unsigned long GOAL_CONFIRM_MS = 300UL; // ゴール検出後、停止してカップがあることを確認する時間

@@ -141,13 +141,28 @@ void approachTarget() {
   moveForward(100);
 }
 
+// 回避の旋回直後は、まだラインの上にいる可能性がある。ラインを抜けるかAVOID_IGNORE_MSが
+// 経つまでは黒・相手色を無視し、前進して抜けられるようにする（回避の連続発動を防ぐ）。
+static bool lineIgnoring = false;
+static unsigned long lineIgnoreStart = 0;
+
+static void startLineIgnore() {
+  lineIgnoring = true;
+  lineIgnoreStart = millis();
+}
+
 // 状態sで「ラインを踏んだ」とみなす床色かを返す。
 // 黒（外周）と相手チーム色は、どの状態でも回避して離れる。
 // 自チーム色は、運搬中(CARRY)はゴール、ゴール処理中(GOAL)は自陣なので回避しない。
 // ゴール直後(goalDetected)は自陣のラインから出る途中なので、自チーム色も回避しない。
 bool isLineContact(RobotState s) {
   const FloorColor color = sensors.floorColor;
-  if (color == FLOOR_BLACK || isOpponentColor(color)) return true;
+  const bool onLine = (color == FLOOR_BLACK || isOpponentColor(color));
+  if (lineIgnoring) {
+    if (!onLine || millis() - lineIgnoreStart >= AVOID_IGNORE_MS) lineIgnoring = false;
+    else return false;
+  }
+  if (onLine) return true;
   return color == MY_TEAM_COLOR && !sensors.goalDetected &&
          (s == SEARCH || s == APPROACH);
 }
@@ -180,9 +195,12 @@ static void endAvoid() {
   avoidInitialized = false;
   avoidEndTime = millis();
 
+  startLineIgnore(); // 旋回後はラインの上でも再回避せず、前進して抜ける
+
   if (stateBeforeAvoid == CARRY) {
-    // 運搬中: ライン脱出後にゴール方位へ向き直してから、再びゴールへ前進する。
-    resetCarryMotion();
+    // 運搬中: 180度旋回した向きのまま前進を続ける。向きはラインを踏まない限り変えない。
+    // （ゴール方位へ向き直したい場合は resumeCarryStraight() を resetCarryMotion() に変える）
+    resumeCarryStraight();
     state = CARRY;
   } else if (stateBeforeAvoid == GOAL) {
     // ゴール処理中: ライン脱出後、ゴール後の処理の続きから再開する。
@@ -200,10 +218,10 @@ static void endAvoid() {
   }
 }
 
-// ラインを踏んだら、AVOID_BACK_MS 後退してから180度旋回する。
+// ラインを踏んだら、AVOID_STOP_MS 停止してから180度旋回して進む。
 // 回避後は回避前の状態に応じて続きの動作を変える。
 //   SEARCH/APPROACH: 探索の前進方向を旋回後の向き（反対向き）にして探索へ戻る
-//   CARRY          : ゴール方位へ向き直して運搬を再開する
+//   CARRY          : 旋回後の向きのまま運搬（前進）を続ける
 //   GOAL           : ゴール処理の続きを再開する
 void avoidObstacle() {
   if (!avoidInitialized) beginAvoid(SEARCH); // 想定外の経路でAVOIDに入った場合の保険
@@ -213,14 +231,15 @@ void avoidObstacle() {
   // 例外処理: 回避が長引いた場合は探索へ抜ける。
   if (now - avoidStartTime >= AVOID_MAX_MS) {
     avoidEndTime = now;
+    startLineIgnore();
     resumeSearch(); // 停止し、探索状態へ戻す（avoidInitializedも解除される）
     return;
   }
 
-  // 0: 一定時間後退
+  // 0: 一定時間停止
   if (avoidPhase == 0) {
-    if (now - avoidStartTime < AVOID_BACK_MS) {
-      moveBackward(BACKWARD_SPEED);
+    if (now - avoidStartTime < AVOID_STOP_MS) {
+      stopMotors();
       return;
     }
     stopMotors();
