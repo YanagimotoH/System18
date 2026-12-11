@@ -255,6 +255,12 @@ void sendStatus() {
   Serial1.print(sensors.colorGreen);
   Serial1.print(",B=");
   Serial1.print(sensors.colorBlue);
+  //方角
+  Serial1.print(",FACING=");
+  Serial1.print(facingName(headingDeg));
+  Serial1.print(",DELTA_DEG=");
+  if (headingDeg < 0.0f) Serial.println("NA");
+  else Serial.println(headingDeg);
   // 左右のモーター出力値を送信
   Serial1.print(",MOTOR_L=");
   Serial1.print(motorL);
