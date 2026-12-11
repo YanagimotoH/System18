@@ -144,9 +144,6 @@ void draw() {
   drawZumo(1, width / 2, 0);
   drawZumo(2, 0, height / 2);
 
-  // 右下に全ロボットの通信情報を表示する
-  drawInformation(width / 2, height / 2);
-
   // 各Zumoの山登り開始ボタンを描画する
   for (int i = 0; i < 3; i++) {
     drawClimbButton(i);
