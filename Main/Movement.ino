@@ -5,6 +5,8 @@ static bool carryTurnFinished = false;
 static unsigned long goalSequenceStartTime = 0;
 static uint8_t goalSequencePhase = 0; // 0:後退開始、1:180度旋回
 static float goalReturnHeadingDeg = -1.0f;
+static bool goalFaceBeeped = false; // このカップでゴール方向を向いた音をすでに鳴らしたか
+static unsigned long carryStraightStartTime = 0; // CARRYに入った（ゴール方向を向いた）時刻
 
 // 左右モーターの出力値を更新する。
 void drive(int leftSpeed, int rightSpeed) {
@@ -34,9 +36,32 @@ void rotateInPlace(int speed) {
 
 // カップ運搬開始時の状態を初期化する。
 void resetCarryMotion() {
-  carryTurnFinished = false;
   goalReturnHeadingDeg = -1.0f;
   resetCupLost();
+}
+
+// カップを掴んだ時の処理。保持機構は未実装のため、運搬の初期化とブザーの準備だけ行う。
+void grabCup() {
+  stopMotors();
+  goalFaceBeeped = false; // 新しいカップなので、ゴール方向を向いた時の音をまた1回鳴らす
+  resetCarryMotion();
+}
+
+// ゴール方向を向く。初めて向いた時に1回だけ音を鳴らし、以後はCARRYのゴール走行を優先する。
+void faceGoal() {
+  if (cupLost()) {
+    resumeSearch();
+    return;
+  }
+
+  if (turnToHeading(CARRY_GOAL_HEADING_DEG, CARRY_HEADING_TOLERANCE_DEG)) {
+    if (!goalFaceBeeped) {
+      tone(buzzerPin, 880, 80);
+      goalFaceBeeped = true;
+    }
+    state = CARRY;
+    carryStraightStartTime = millis();
+  }
 }
 
 // 自チーム色を3回連続で検出したらゴールと判定する。
@@ -57,40 +82,39 @@ bool detectGoal() {
   return false;
 }
 
-// 走行開始時の向きを0°として、CARRY_GOAL_HEADING_DEGへ正確に旋回し、ゴール検出まで直進する。
+// 一度ゴール方向を向いたら、ゴール検出までCARRYのままゴールへ向かう（ゴール走行を優先）。
+// ずれてもDIRECTIONへは戻らず、CARRYの中で補正する。
+//   小さなずれ : 前進しながら左右の速度差で補正する（磁気センサ使用時のみ）
+//   大きなずれ : CARRYのまま、その場でゴール方位へ向き直してから前進を再開する
 // カップが前方から無くなったら探索へ戻る。
 void carryToGoal() {
   if (cupLost()) {
     resumeSearch();
     return;
   }
-
-  if (detectGoal()) {
-    stopMotors();
-    sensors.targetDetected = false;
-    goalSequencePhase = 0;
-    goalSequenceStartTime = millis();
-    state = GOAL;
-    return;
-  }
-
-  if (!carryTurnFinished) {
-    if (!turnToHeading(CARRY_GOAL_HEADING_DEG, CARRY_HEADING_TOLERANCE_DEG)) return;
-    carryTurnFinished = true;
-    stopMotors();
-    tone(buzzerPin, 880, 80);
-    return;
-  }
-
-  // 前進中にゴール方位から大きくずれたら、止まってもう一度向き直す。
   const float heading = readHeadingDeg();
   if (heading >= 0.0f) {
+    // 向いた直後は方位を見ずにまっすぐ進む
+    if (millis() - carryStraightStartTime < CARRY_STRAIGHT_MS) {
+      moveForward(FORWARD_SPEED);
+      return;
+    }
+    // 校正
     float error = CARRY_GOAL_HEADING_DEG - heading;
-    while (error > 180.0f) error -= 360.0f;
-    while (error < -180.0f) error += 360.0f;
+    if (error > 180.0f) error -= 360.0f;
+    if (error < -180.0f) error += 360.0f;
+
     if (fabs(error) > CARRY_REALIGN_DEG) {
-      carryTurnFinished = false;
-      stopMotors();
+      // 状態は変えず、CARRYの中でゴール方位へ向き直す。
+      turnToHeading(CARRY_GOAL_HEADING_DEG, CARRY_HEADING_TOLERANCE_DEG);
+      return;
+    }
+
+    // 固定方位モードの方位は旋回時間からの推定値で、前進中のずれは分からないため補正しない。
+    if (!isFixedHeadingMode()) {
+      int steer = (int)(error * getHeadingRotationSign() * CARRY_STEER_GAIN);
+      steer = constrain(steer, -CARRY_STEER_MAX, CARRY_STEER_MAX);
+      drive(FORWARD_SPEED + steer, FORWARD_SPEED - steer); // steer>0で右へ曲がる
       return;
     }
   }
@@ -98,56 +122,83 @@ void carryToGoal() {
   moveForward(FORWARD_SPEED);
 }
 
-// 自チーム色検出後、2秒後退してゴール進入時と反対を向き、探索を再開する。
-void checkGoal() {
-  if (goalSequencePhase == 0) {
-    // 停止してカップが前方にあるか確認する。無ければ探索へ戻る。
-    stopMotors();
-    if (cupLost()) {
-      resumeSearch();
-      return;
-    }
-    if (millis() - goalSequenceStartTime < GOAL_CONFIRM_MS) return;
-    moveBackward(BACKWARD_SPEED);
-    goalSequenceStartTime = millis();
-    goalSequencePhase = 1;
-    return;
-  }
-
-  if (goalSequencePhase == 1) {
-    if (millis() - goalSequenceStartTime < 2000UL) {
-      moveBackward(BACKWARD_SPEED);
-      return;
-    }
-    stopMotors();
-    goalSequencePhase = 2;
-  }
-
-  if (goalSequencePhase == 2) {
-    if (goalReturnHeadingDeg < 0.0f) {
-      stopMotors();
-      return;
-    }
-    float oppositeHeadingDeg = goalReturnHeadingDeg + 180.0f;
-    if (oppositeHeadingDeg >= 360.0f) oppositeHeadingDeg -= 360.0f;
-    if (!turnToHeading(oppositeHeadingDeg)) return;
-  }
-
-  stopMotors();
+void beginGoal() {
+  goalReturnHeadingDeg = readHeadingDeg();
   sensors.goalDetected = true;
   sensors.targetDetected = false;
   goalSequencePhase = 0;
-  resetCarryMotion();
-  resetSearchPattern();
-  state = SEARCH;
+  goalSequenceStartTime = millis();
+  state = GOAL;
 }
 
+void resumeGoalAfterAvoid(unsigned long pausedMs) {
+  // 赤・黒の回避に使った時間を、青の前進・後退時間に含めない。
+  goalSequenceStartTime += pausedMs;
+  state = GOAL;
+}
+
+
+
+// 自チーム色検出後、2秒後退してゴール進入時と反対を向き、探索を再開する。
+void checkGoal() {
+  const unsigned long now = millis();
+
+  // 0: 青を確認した位置から1秒前進
+  if (goalSequencePhase == 0) {
+    if (now - goalSequenceStartTime < 500UL) {
+      moveForward(FORWARD_SPEED / 2);
+      return;
+    }
+    goalSequencePhase = 1;
+    goalSequenceStartTime = now;
+  }
+  // 1: 2秒後退
+  if (goalSequencePhase == 1) {
+    if (now - goalSequenceStartTime < 2000UL) {
+      moveBackward(BACKWARD_SPEED);
+      return;
+    }
+    if (goalReturnHeadingDeg < 0.0f) {
+      goalReturnHeadingDeg = readHeadingDeg();
+    }
+    goalSequencePhase = 2;
+    goalSequenceStartTime = now;
+  }
+
+  // 2: 青への進入方向から180度旋回
+  if (goalReturnHeadingDeg >= 0.0f) {
+    float opposite = goalReturnHeadingDeg + 180.0f;
+    if (opposite >= 360.0f) opposite -= 360.0f;
+
+    if (turnToHeading(opposite)) {
+      resumeSearch(opposite);
+      return;
+    }
+
+    // 既存のライン回避と同じ旋回上限を使う。
+    if (now - goalSequenceStartTime >= AVOID_TURN_TIMEOUT_MS) {
+      const float heading = readHeadingDeg();
+      resumeSearch(heading >= 0.0f ? heading : opposite);
+    }
+    return;
+  }
+
+  // 進入時も後退終了時も方位を取得できなかった場合の時間旋回
+  if (now - goalSequenceStartTime < ROTATE_180_TIME_MS) {
+    rotateInPlace(ROTATE_SPEED);
+    return;
+  }
+
+  resumeSearch();
+}
+
+
 // 探索状態を初期化して再開する。
-void resumeSearch() {
+void resumeSearch(float travelHeadingDeg) {
   stopMotors();
-  goalSequencePhase = 0;
   sensors.targetDetected = false;
+  goalSequencePhase = 0;
   resetCarryMotion();
-  resetSearchPattern();
+  resetSearchPattern(travelHeadingDeg);
   state = SEARCH;
 }

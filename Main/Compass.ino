@@ -217,7 +217,7 @@ int getHeadingRotationSign() {
 }
 
 // 固定方位モード用の旋回。旋回時間から推定した方位と目標の差で、旋回方向と完了を判定する。
-static bool turnToHeadingFixed(float targetDeg, float toleranceDeg) {
+static bool turnToHeadingFixed(float targetDeg, float toleranceDeg, bool rightOnly) {
   if (!headingReferenceCaptured) {
     // 基準方位（北）を記録する前は旋回しない
     stopMotors();
@@ -247,7 +247,8 @@ static bool turnToHeadingFixed(float targetDeg, float toleranceDeg) {
     return true;
   }
 
-  fixedTurnDir = error > 0.0f ? 1 : -1;
+  // rightOnlyのときは誤差の符号に関わらず右回り(+1)だけで回る。
+  fixedTurnDir = (rightOnly || error > 0.0f) ? 1 : -1;
   const int speed = ROTATE_SPEED;
   if (fixedTurnDir > 0) rotateInPlace(speed); // 右回りで方位が増える
   else drive(-speed, speed);
@@ -255,10 +256,20 @@ static bool turnToHeadingFixed(float targetDeg, float toleranceDeg) {
   return false;
 }
 
-// 目標方位への最短旋回を固定速度で行い、指定した許容角内に入ったら完了する。
-bool turnToHeading(float targetDeg, float toleranceDeg) {
+// 固定方位モードで、旋回指令を介さずに動いた分（探索の微調整など）を推定方位へ反映する。
+// 磁気センサを使う通常モードでは何もしない。
+void fixedHeadingAdjust(float deltaDeg) {
+  if (!fixedHeadingMode || !headingReferenceCaptured) return;
+  fixedHeadingDeg += deltaDeg;
+  while (fixedHeadingDeg < 0.0f) fixedHeadingDeg += 360.0f;
+  while (fixedHeadingDeg >= 360.0f) fixedHeadingDeg -= 360.0f;
+  fixedTurning = false; // 旋回が途切れたので、次の旋回では前回分を加算しない
+}
+
+// 目標方位へ旋回する共通処理。rightOnly=trueなら誤差の符号に関わらず右回りだけで回る。
+static bool turnToHeadingImpl(float targetDeg, float toleranceDeg, bool rightOnly) {
   // 校正に失敗している場合は、旋回時間による固定方位モードで旋回する。
-  if (fixedHeadingMode) return turnToHeadingFixed(targetDeg, toleranceDeg);
+  if (fixedHeadingMode) return turnToHeadingFixed(targetDeg, toleranceDeg, rightOnly);
 
   if (!compassReady) {
     // 方位センサが準備できていない場合はモーターを停止
@@ -281,9 +292,20 @@ bool turnToHeading(float targetDeg, float toleranceDeg) {
     return true;
   }
   const int speed = ROTATE_SPEED;
-  if (error * rotationHeadingSign > 0) rotateInPlace(speed);
+  if (rightOnly || error * rotationHeadingSign > 0) rotateInPlace(speed);
   else drive(-speed, speed);
   return false;
+}
+
+// 目標方位への最短旋回を固定速度で行い、指定した許容角内に入ったら完了する。
+bool turnToHeading(float targetDeg, float toleranceDeg) {
+  return turnToHeadingImpl(targetDeg, toleranceDeg, false);
+}
+
+// 目標方位まで常に右回りだけで旋回する。許容角内に入ったら完了する。
+// 目標が左側にあっても左へは回らず、右回りで一周近く回る。
+bool turnRightToHeading(float targetDeg, float toleranceDeg) {
+  return turnToHeadingImpl(targetDeg, toleranceDeg, true);
 }
 
 // 山登り用
