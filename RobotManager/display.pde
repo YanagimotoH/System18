@@ -11,7 +11,11 @@ void drawZumo(int id, float x, float y) {
   fill(255);
   textAlign(LEFT, TOP);
   textSize(20);
-  text("ZUMO " + (id + 1), x + 20, y + 15);
+  text("ZUMO " + (id + 1), x + 20, y + 20);
+  //COM番号表示
+  textSize(16);
+  fill(180);
+  text(portNames[id], x + 20, y + 50);
 
   // RUN / STOPの表示
   // 通信が有効で、データが正常に届いているか確認する
@@ -56,7 +60,7 @@ void drawZumo(int id, float x, float y) {
   fill(255);
   textAlign(RIGHT, TOP);
   textSize(16);
-  text("Color", x + pw - 25, y + 25);
+  text("Color", x + pw - 30, y + 25);
 
   // センサから取得した色を四角形で表示する
   colorMode(RGB, 255);
@@ -66,89 +70,60 @@ void drawZumo(int id, float x, float y) {
   fill(c);
   stroke(255);
   rectMode(CORNER);
-  rect(x + pw - 65, y + 48, 40, 25);
-  
-  // 現在の方角を表示する
-  fill(255);
-  textAlign(RIGHT, TOP);
-  textSize(18);
-  text("方角: " + facing[id], x + pw - 25, y + 85);
-
-  // 基準方位からの角度差を表示する
-  text("角度差: " + nf(deltaDeg[id], 1, 1) + "°", x + pw - 25, y + 110);
-    // 加速度センサーのX軸の値を表示する
-  fill(255, 220, 100);
-  textAlign(CENTER, TOP);
-  textSize(16);
-  text("AX: " + nf(ax[id], 1, 0), x + pw / 2, y + ph / 2 + 80);
+  rect(x + pw - 80, y + 45, 60, 40);
+  strokeWeight(2);
 
   // ロボットの車体と進行方向を表示する
   // pitchの値に応じて車体の向きを変える
-  drawCar(x + pw / 2, y + ph / 2 + 20, pitch[id]);
+  drawCar(x + pw / 2, y + ph / 2 + 20, pitch[id], roll[id]);
+  drawCompass(x + pw/2, y + ph/2 + 20, facing[id]);
+  drawRadar(x + pw/2, y + ph/2 - 70, distanceCm[id]);
+  drawMotorBars(x + pw / 2, y + ph / 2 + 20, motorLeft[id], motorRight[id]);
+  drawPitchIndicator(x + 25, y + 220, pitch[id]);
+  drawRollIndicator(x + 130, y + 220, roll[id]);
 
   // ロボットの傾きの数値を表示する
   fill(255);
   textAlign(LEFT, BOTTOM);
   textSize(18);
-
-  // 前後方向の傾き
-  text("PITCH: " + nf(pitch[id], 1, 1) + " deg", x + 20, y + ph - 35);
-
-  // 左右方向の傾き
-  text("ROLL: " + nf(roll[id], 1, 1) + " deg", x + 20, y + ph - 12);
   
   // 物体までの距離を表示する
   fill(255);
   textAlign(RIGHT, BOTTOM);
   textSize(18);
-
-  if (distanceCm[id] >= 0) {
-    text("DIST: " + distanceCm[id] + " cm",
-         x + pw - 25, y + ph - 20);
-  } else {
-    text("DIST: ---",
-         x + pw - 25, y + ph - 20);
-  }
 }
 
 
-// ロボットの車体と進行方向の矢印を描画する
-// x、y：車体の中心座標
-// angle：車体の回転角度
-void drawCar(float x, float y, float angle) {
-
+//ロボットの車体, 現在向いている方角, 左右のモータ速度, 物までの距離
+void drawCar(float x, float y, float pitchDeg, float rollDeg) {
   // 現在の座標や回転などの描画設定を保存する
   pushMatrix();
-
   // 車体の描画位置を指定する
   translate(x, y);
-
-  // pitchの角度に合わせて車体を回転させる
-  // radians()で度数法からラジアンに変換する
-  rotate(radians(angle));
-
-  // 車体を四角形で描画する
-  rectMode(CENTER);
-  fill(80);
+  
+  // 車体サイズ
   stroke(255);
   strokeWeight(2);
-  rect(0, 0, 90, 38);
-
-  // 車体の進行方向を表す矢印を描画する
-  stroke(0, 255, 100);
-  strokeWeight(3);
-  line(45, 0, 100, 0);
-  line(87, -10, 100, 0);
-  line(87, 10, 100, 0);
+  fill(100);
+  
+  rectMode(CENTER);
+  rect(0,0,55,75);
+  
+  //中央姿勢マーカ
+  noStroke();
+  if (abs(pitchDeg) > 10 || abs(rollDeg) > 10) {
+    fill(255, 150, 0);
+  } else {
+    fill(0, 220, 100);
+  }
+  ellipse(0, 0, 18, 18);
 
   // 保存していた描画設定に戻す
   popMatrix();
-
   // 次の描画に影響しないように設定を戻す
   rectMode(CORNER);
   strokeWeight(1);
 }
-
 
 // ロボットの動作モードを取得する
 // id：ロボット番号
@@ -156,46 +131,160 @@ String getModeName(int id) {
   return robotState[id];
 }
 
-
-// 全ロボットの通信情報を画面右下に表示する
-void drawInformation(float x, float y) {
-  // Informationのタイトルを表示する
-  fill(255);
-  textAlign(LEFT, TOP);
-  textSize(20);
-  text("Information", x + 20, y + 15);
-
-  // 各ロボットの情報を表示する
-  textSize(15);
-  for (int i = 0; i < 3; i++) {
-    // ロボットごとの表示位置を設定する
-    float ty = y + 65 + i * 65;
-
-    // ロボット番号とシリアルポート名を表示する
-    fill(255);
-    text("Zumo " + (i + 1) + "  " + portNames[i], x + 20, ty);
-    
-    // 左右のモーター出力値を表示する
-    fill(255, 220, 100);
-    text("MOTOR: " + motorLeft[i] + " / " + motorRight[i], x + 180, ty);
-    
-    // 通信状態に応じて表示内容と色を変更する
-    if (!enabled[i]) {
-      // 通信を無効にしている場合
-      fill(130);
-      text("OFF", x + 330, ty);
-    } else if (!connected[i]) {
-      // シリアルポートに接続できていない場合
-      fill(255, 100, 100);
-      text("DISCONNECTED", x + 330, ty);
-    } else if (received[i] && millis() - lastReceiveTime[i] <= TIMEOUT_MS) {
-      // 一定時間内にデータを受信している場合
-      fill(0, 255, 100);
-      text("RECEIVING", x + 330, ty);
-    } else {
-      // データが届いていない場合
-      fill(255, 100, 100);
-      text("NO DATA", x + 330, ty);
-    }
+void drawMotorBars(float cx, float cy, int leftMotor, int rightMotor){
+  float maxMotor = 200.0;
+  float leftRatio = constrain(abs(leftMotor) / maxMotor, 0, 1);
+  float rightRatio = constrain(abs(rightMotor) / maxMotor, 0, 1);
+  float barHeight = 100;
+  float barWidth = 18;
+  drawSingleMotorBar(
+    cx - 80,
+    cy,
+    leftMotor,
+    leftRatio,
+    barWidth,
+    barHeight,
+    "L"
+  );
+  drawSingleMotorBar(
+    cx + 80,
+    cy,
+    rightMotor,
+    rightRatio,
+    barWidth,
+    barHeight,
+    "R"
+  );
+}
+void drawSingleMotorBar(float x, float y, int motor, float ratio, float bw, float bh, String label){
+  stroke(255);
+  noFill();
+  // 外枠
+  rect(x - bw/2, y - bh, bw, bh * 2);
+  // 0ライン
+  stroke(180);
+  line(x - bw/2, y, x + bw/2, y);
+  // 色
+  if (ratio > 0.8) {
+    fill(255,80,80);
+  } else {
+    fill(0,255,100);
   }
+  noStroke();
+  if (motor >= 0) {
+    // 正転
+    rect(x - bw/2, y - bh * ratio, bw, bh * ratio);
+  } else {
+    // 逆転
+    rect(x - bw/2, y, bw, bh * ratio);
+  }
+  fill(255);
+  textAlign(CENTER, CENTER);
+  text(label, x, y + bh + 15);
+  
+  textSize(12);
+  fill(180);
+  
+  text(motor, x, y + bh + 32);
+}
+
+// コンパス表示
+void drawCompass(float cx,float cy,String facing){
+  float r = 60;
+
+  stroke(100);
+  noFill();
+
+  textAlign(CENTER,CENTER);
+  textSize(18);
+
+  // North
+  fill(facing.equals("North") ? color(0,255,100) : color(180));
+  text("N",cx,cy-r);
+
+  // South
+  fill(facing.equals("South") ? color(0,255,100) : color(180));
+  text("S",cx,cy+r);
+
+  // West
+  fill(facing.equals("West") ? color(0,255,100) : color(180));
+  text("W",cx-r,cy);
+
+  // East
+  fill(facing.equals("East") ? color(0,255,100) : color(180));
+  text("E",cx+r,cy);
+}
+
+// 前方距離センサ表示
+void drawRadar(float x,float y,int dist){
+  pushMatrix();
+  translate(x,y);
+
+  stroke(100);
+  noFill();
+
+  // レーダー波
+  arc(0,0,90,90,-PI,0);
+
+  if(dist >= 0){
+
+    float d=constrain(dist,0,100);
+
+    float targetY=map(d,0,100,-5,-35);
+
+    noStroke();
+
+    if(dist < 15){
+      fill(255,80,80);
+    }
+    else if(dist < 30){
+      fill(255,220,0);
+    }
+    else{
+      fill(0,255,100);
+    }
+
+    ellipse(0,targetY,10,10);
+
+    fill(255);
+    textAlign(CENTER,BOTTOM);
+    textSize(12);
+    text(dist+"cm",0,targetY-10);
+  }
+  popMatrix();
+}
+
+// 前後傾き表示
+void drawPitchIndicator(float x, float y, float pitchDeg){
+  fill(180);
+  textAlign(LEFT,TOP);
+  textSize(14);
+  text("PITCH",x,y-20);
+  stroke(120);
+  line(x,y,x+60,y);
+  float h=map(constrain(pitchDeg,-20,20), -20,20, 18,-18);
+  stroke(0,255,100);
+  strokeWeight(3);
+  line(x, y+h, x+60, y-h);
+  fill(255);
+  textSize(12);
+  text(nf(pitchDeg,1,1)+"°", x, y+15);
+  strokeWeight(1);
+}
+// 左右傾き表示
+void drawRollIndicator(float x, float y, float rollDeg){
+  fill(180);
+  textAlign(LEFT,TOP);
+  textSize(14);
+  text("ROLL",x,y-20);
+  stroke(120);
+  line(x,y,x+60,y);
+  float h=map(constrain(rollDeg,-20,20), -18,18, -18,18);
+  stroke(0,255,100);
+  strokeWeight(3);
+  line(x, y-h, x+60, y+h);
+  fill(255);
+  textSize(12);
+  text(nf(rollDeg,1,1)+"°", x, y+15);
+  strokeWeight(1);
 }
