@@ -42,19 +42,20 @@ void drawZumo(int id, float x, float y) {
        x + 68, y + 91);
 
   // 現在の動作モードを表示する
+  textSize(19);
   text("MODE: " + getModeName(id), x + 20, y + 135);
 
   // 接続・受信状態を表示する
   // データを受信している場合は緑色、受信していない場合は赤色にする
   fill(received[id] ? color(0, 255, 100) : color(255, 100, 100));
-  textSize(13);
+  textSize(16);
   text(received[id] ? "RECEIVING" : "NO DATA",
        x + 20, y + 165);
 
   // カラーセンサの表示
   fill(255);
   textAlign(RIGHT, TOP);
-  textSize(14);
+  textSize(16);
   text("Color", x + pw - 25, y + 25);
 
   // センサから取得した色を四角形で表示する
@@ -70,11 +71,16 @@ void drawZumo(int id, float x, float y) {
   // 現在の方角を表示する
   fill(255);
   textAlign(RIGHT, TOP);
-  textSize(14);
+  textSize(18);
   text("方角: " + facing[id], x + pw - 25, y + 85);
 
   // 基準方位からの角度差を表示する
   text("角度差: " + nf(deltaDeg[id], 1, 1) + "°", x + pw - 25, y + 110);
+    // 加速度センサーのX軸の値を表示する
+  fill(255, 220, 100);
+  textAlign(CENTER, TOP);
+  textSize(16);
+  text("AX: " + nf(ax[id], 1, 0), x + pw / 2, y + ph / 2 + 80);
 
   // ロボットの車体と進行方向を表示する
   // pitchの値に応じて車体の向きを変える
@@ -83,13 +89,26 @@ void drawZumo(int id, float x, float y) {
   // ロボットの傾きの数値を表示する
   fill(255);
   textAlign(LEFT, BOTTOM);
-  textSize(15);
+  textSize(18);
 
   // 前後方向の傾き
   text("PITCH: " + nf(pitch[id], 1, 1) + " deg", x + 20, y + ph - 35);
 
   // 左右方向の傾き
-  //text("ROLL: " + nf(roll[id], 1, 1) + " deg", x + 20, y + ph - 12);
+  text("ROLL: " + nf(roll[id], 1, 1) + " deg", x + 20, y + ph - 12);
+  
+  // 物体までの距離を表示する
+  fill(255);
+  textAlign(RIGHT, BOTTOM);
+  textSize(18);
+
+  if (distanceCm[id] >= 0) {
+    text("DIST: " + distanceCm[id] + " cm",
+         x + pw - 25, y + ph - 20);
+  } else {
+    text("DIST: ---",
+         x + pw - 25, y + ph - 20);
+  }
 }
 
 
@@ -156,9 +175,9 @@ void drawInformation(float x, float y) {
     fill(255);
     text("Zumo " + (i + 1) + "  " + portNames[i], x + 20, ty);
     
-    // 加速度センサーのX軸の値を表示する
+    // 左右のモーター出力値を表示する
     fill(255, 220, 100);
-    text("AX: " + nf(ax[i], 1, 0), x + 180, ty);
+    text("MOTOR: " + motorLeft[i] + " / " + motorRight[i], x + 180, ty);
     
     // 通信状態に応じて表示内容と色を変更する
     if (!enabled[i]) {
