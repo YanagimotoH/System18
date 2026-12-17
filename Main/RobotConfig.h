@@ -7,6 +7,7 @@ enum RobotState {
     SEARCH,   // 対象を探索中
     APPROACH, // 対象へ接近中
     AVOID,    // 障害物や境界を回避中
+    DIRECTION,// 方位決定
     CARRY,    // 対象を運搬中
     GOAL      // ゴール処理中
 };
@@ -64,11 +65,11 @@ const int echo = 4; // 超音波センサのエコーピン
 const int buzzerPin = 3; // ブザーを接続するピン
 
 // 距離・速度の設定
-const int OBSTACLE_LIMIT_CM = 15; // 障害物と判定する距離の閾値
+const int OBSTACLE_LIMIT_CM = 100; // 障害物と判定する距離の閾値
 const int APPROACH_LIMIT_CM = 3; // 目標に接近する距離の閾値
-const int TARGET_DETECTION_RANGE_CM = 40; // 0～100cm内の物体だけカップ候補として確認
+const int TARGET_DETECTION_RANGE_CM = 70; // 0～100cm内の物体だけカップ候補として確認
 const int FORWARD_SPEED = 170; // 前進速度（探索・接近・後退・ライン脱出で共通）
-const int ROTATE_SPEED = 150; // 方位旋回速度を少し上げる
+const int ROTATE_SPEED = 150; // 方位旋回速度
 const unsigned long ROTATE_180_TIME_MS = FIXED_ROTATE_180_TIME_MS; // 180度回転時間（ロボット別の固定値を使用）
 // 基準方位を記録するときはロボットをコース北へ向ける。以後は北=0°の相対方位。
 // 東=90°、南=180°、西=270°。
@@ -116,10 +117,26 @@ const unsigned long AVOID_REENTRY_MS = 3000UL;
 const uint8_t AVOID_REENTRY_MAX = 3;
 
 // ---- 探索 ----
-// 360度回転して確認した後、探索の前進方向を中心に左右この角度の範囲でランダムな向きへ前進する。
+// 探索中の旋回は常に右回りだけで行う（左へ回るのは候補検出直後の微調整だけ）。
+// 現在の向きから右へ回って確認した後、探索の前進方向を中心に左右この角度の範囲でランダムな向きへ前進する。
 const int SEARCH_FORWARD_SPREAD_DEG = 30;
+// 右回転中にこの距離以内(OBSTACLE_LIMIT_CM)を測定したら、探索の対象候補として確認に入る。
+const int SEARCH_DETECTION_LIMIT_CM = OBSTACLE_LIMIT_CM;
+const unsigned long SEARCH_CONTINUE_MS = 1UL;   // カップ検出後、右回転を続ける時間
+
+// 左へ戻した後の停止時間。この間の距離変化で、静止したカップか動体かを判定する。
+const unsigned long SEARCH_PROBE_HOLD_MS = 1000UL;
+const unsigned long CARRY_STRAIGHT_MS = 2000UL;    // ゴール方向を向いた直後、補正せずに直進する時間
+const unsigned long SEARCH_PROBE_SAMPLE_MS = 80UL; // 停止中の測定間隔
+const int SEARCH_PROBE_VARIATION_CM = 3;           // 停止中の距離変化がこれを超えたら動体
+const uint8_t SEARCH_PROBE_MAX_MISS = 3;           // 停止中に候補を見失ってよい測定回数（超えたら動体）
+const uint8_t SEARCH_PROBE_MIN_HITS = 5;           // カップと判断するのに必要な検出回数
 bool isLineContact(RobotState s); // 状態sでラインを踏んだとみなす床色かを返す
 void beginAvoid(RobotState from); // ライン接触の回避を開始する（回避後はfromの続きへ戻る）
+void beginGoal();
+void faceGoal();
+void resumeGoalAfterAvoid(unsigned long pausedMs);
+const uint8_t CARRY_CUP_LOST_SAMPLES = 50;
 
 extern RobotState state; // 現在のロボットの状態
 extern SensorData sensors; // センサーのデータ
@@ -129,7 +146,7 @@ extern int motorL; // 左モーターの速度
 extern int motorR; // 右モーターの速度
 
 extern bool robotEnabled; // ロボットが有効かどうかを示すフラグ
-void resetSearchPattern(); // 探索パターンと探索用の状態を初期化する
+void resetSearchPattern(float travelHeadingDeg = NORTH_HEADING_DEG); // 探索パターンと探索用の状態を初期化する
 void resetCarryMotion(); // 運搬動作の状態を初期化する
 void CalibrationColorSensor(); // 色センサの測定範囲を校正する
 void getRGB(float& r, float& g, float& b); // 校正値を使ってRGB値を取得する
@@ -143,6 +160,8 @@ bool compassIsReady(); // 方位センサが初期化済みか返す
 float readHeadingDeg(); // 基準方位からの相対方位を度で取得する
 int getHeadingRotationSign(); // 方位誤差を減らすモーター旋回方向を返す
 bool turnToHeading(float targetDeg, float toleranceDeg = HEADING_TOLERANCE_DEG); // 指定方位への旋回が完了したか判定する
+bool turnRightToHeading(float targetDeg, float toleranceDeg = HEADING_TOLERANCE_DEG); // 常に右回りだけで指定方位へ旋回する（探索用）
+void fixedHeadingAdjust(float deltaDeg); // 固定方位モードで、旋回指令を介さず動いた分を推定方位へ反映する
 
 // Movement.inoの関数の宣言
 void drive(int leftSpeed, int rightSpeed); // 左右モーターに速度を設定する（左、右）
@@ -172,14 +191,16 @@ void grabCup(); // カップ保持処理を行う（保持機構は未実装）
 bool detectGoal(); // 自チーム色を確認してゴール到達を判定する
 void checkGoal(); // ゴール到達後の処理を進める
 void carryToGoal(); // カップをゴール方向へ運ぶ
-void resumeSearch(); // 運搬後に探索状態へ戻す
+void resumeSearch(float travelHeadingDeg = NORTH_HEADING_DEG); // 運搬後に探索状態へ戻す
 
 void sendStatus(); // ロボットID、状態、距離をシリアル送信する
 void receiveCommand(); // シリアルからSTART/STOPコマンドを受信する
 
 // 運搬: 走行開始時の向きを0°として、CARRY_GOAL_HEADING_DEGへ正確に向いてから前進する。
 const float CARRY_HEADING_TOLERANCE_DEG = HEADING_TOLERANCE_DEG; // 旋回完了とみなす許容誤差
-const float CARRY_REALIGN_DEG = 20.0f; // 前進中にゴール方位からこれ以上ずれたら止まって向き直す
+const float CARRY_REALIGN_DEG = 20.0f; // 運搬中にゴール方位からこれ以上ずれたら、CARRYのまま旋回して向き直す
+const float CARRY_STEER_GAIN = 3.0f;   // 運搬中の小さなずれを前進しながら補正する比例ゲイン[速度/度]
+const int CARRY_STEER_MAX = 60;        // 補正量の上限（左右の速度差の半分）
 // カップが前方(APPROACH_LIMIT_CM以内)にない状態がこの回数続いたら、カップを見失ったとみなして探索へ戻る。
 const uint8_t CUP_LOST_SAMPLES = 5;
 const unsigned long GOAL_CONFIRM_MS = 300UL; // ゴール検出後、停止してカップがあることを確認する時間

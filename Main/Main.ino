@@ -214,6 +214,7 @@ const char* stateName() {
     case SEARCH: return "SEARCH";
     case APPROACH: return "APPROACH";
     case AVOID: return "AVOID";
+    case DIRECTION: return "DIRECTION";
     case CARRY: return "CARRY";
     case GOAL: return "GOAL";
     default: return "UNKNOWN";
@@ -231,8 +232,13 @@ static const char* facingName(float headingDeg) {
 // 方位をUSBシリアルへ、ロボットの状態・距離・RGBをSerial1へ200ms間隔で送る。
 void sendStatus() {
   static unsigned long lastSendTime = 0;
-  if (millis() - lastSendTime < 200) return;
-  lastSendTime = millis();
+  static RobotState lastSentState = STOP;
+  const unsigned long now = millis();
+
+  if (state == lastSentState && now - lastSendTime < 200UL) return;
+
+  lastSentState = state;
+  lastSendTime = now;
   // USB用
   // const float headingDeg = readHeadingDeg();
   // Serial.print("ID=");
@@ -284,6 +290,8 @@ void setup() {
 // メインループ
 // 入力処理 → センサー取得 → 山登り判定 → 通常動作
 void loop() {
+    static uint8_t goalCheckCount = 0;
+    static unsigned long lastGoalCheck = 0;
     // ボタンとProcessingからの命令を処理
     checkButton();
     receiveCommand();
@@ -301,6 +309,8 @@ void loop() {
     // ロボットが停止中の場合
     if (!robotEnabled) {
         state = STOP;
+        goalCheckCount = 0;
+        sensors.goalDetected = false;
         stopMotors();
         motors.setSpeeds(motorL, motorR);
         sendStatus();
@@ -331,21 +341,37 @@ void loop() {
         // コップなどの対象物を検出（接近中も見失ったかを毎周期確認する）
         sensors.targetDetected = detectTarget();
     }
-    // 対象物が検出されていれば距離を取得
-    // 検出されていなければ-1にする
-    sensors.targetDistanceCm = sensors.targetDetected ? targetDistance() : -1;
 
-    // ゴール直後に青ライン上から内側へ向き直して離れる。
-    // ラインを抜けたら通常の検知に戻す。
-    if (sensors.goalDetected && sensors.floorColor != MY_TEAM_COLOR) {
-        sensors.goalDetected = false;
+    const bool onGoalLine = sensors.floorColor == MY_TEAM_COLOR;
+    const bool carrying = (state == CARRY || state == DIRECTION);
+    const unsigned long now = millis();
+    if (carrying && onGoalLine && !sensors.goalDetected) {
+      // 運搬中に青を検出: 確認せず、この周期で前進・後退処理(GOAL)へ入る。
+      goalCheckCount = 0;
+      beginGoal();
+    } else if (state == GOAL || state == AVOID || onGoalLine == sensors.goalDetected) {
+      goalCheckCount = 0;
+    } else {
+      // 青に入る時は1回で確定、青から抜ける時は3回確認する。
+      if (goalCheckCount == 0 || now - lastGoalCheck >= GOAL_CONFIRM_MS / 4) {
+        lastGoalCheck = now;
+        ++goalCheckCount;
+      }
+      if (goalCheckCount >= (onGoalLine ? 1 : 3)) {
+        goalCheckCount = 0;
+        if (onGoalLine) beginGoal();
+        else sensors.goalDetected = false;
+      } else if (onGoalLine) {
+        // 青の確認中は停止。次のloopでもSTOP指令と床の色を確認。
+        stopMotors();
+        motors.setSpeeds(0, 0);
+        sendStatus();
+        return;
+      }
     }
-    // 黒・赤・青のラインを踏んだら、どの状態でも回避(後退)に入る。
-    // 状態ごとにラインとみなす色はisLineContact()で決める。
-    // 回避中はavoidObstacle()が「ラインを抜けるまで」後退するので、
-    // 後退後もライン上なら次の周期でまた回避に入り、通り抜けない。
-    if (state != STOP && state != AVOID && isLineContact(state)) {
-        beginAvoid(state);
+    // 赤・黒は青の確認待ちにせず、その周期で既存の回避へ入る。
+    if (state != AVOID && (sensors.floorColor == FLOOR_BLACK || isOpponentColor(sensors.floorColor))){
+      beginAvoid(state);
     }
     // 通常動作の実行
     switch (state) {
@@ -365,6 +391,10 @@ void loop() {
             // 障害物やラインを回避
             avoidObstacle();
             break;
+        case DIRECTION:
+            // ゴール方向を向く
+            faceGoal();
+            break;
         case CARRY:
             // コップを運搬してゴールへ向かう
             carryToGoal();
@@ -374,10 +404,7 @@ void loop() {
             checkGoal();
             break;
     }
-    // CARRYへ移行した瞬間だけ短く鳴らす
-    if (state == CARRY && previousState != CARRY) {
-        tone(buzzerPin, 440, 50);
-    }
+    // ゴール方向を初めて向いた時の音は、Movement.inoのfaceGoal()で1回だけ鳴らす。
     // 現在の状態を保存
     previousState = state;
     // モーター出力と状態通知
