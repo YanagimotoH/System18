@@ -239,8 +239,8 @@ void sendStatus() {
 
   lastSentState = state;
   lastSendTime = now;
-  // USB用
-  // const float headingDeg = readHeadingDeg();
+  const float headingDeg = readHeadingDeg();
+  //USB用
   // Serial.print("ID=");
   // Serial.print(ROBOT_ID);
   // Serial.print(",FACING=");
