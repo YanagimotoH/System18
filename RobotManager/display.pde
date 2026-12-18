@@ -79,8 +79,8 @@ void drawZumo(int id, float x, float y) {
   drawCompass(x + pw/2, y + ph/2 + 20, facing[id]);
   drawRadar(x + pw/2, y + ph/2 - 70, distanceCm[id]);
   drawMotorBars(x + pw / 2, y + ph / 2 + 20, motorLeft[id], motorRight[id]);
-  drawPitchIndicator(x + 25, y + 220, pitch[id]);
-  drawRollIndicator(x + 130, y + 220, roll[id]);
+  drawPitchIndicator(x + 35, y + 245, pitch[id]);
+  drawRollIndicator(x + 35, y + 335, roll[id]);
 
   // ロボットの傾きの数値を表示する
   fill(255);
@@ -254,37 +254,75 @@ void drawRadar(float x,float y,int dist){
   popMatrix();
 }
 
-// 前後傾き表示
-void drawPitchIndicator(float x, float y, float pitchDeg){
+// 前後傾き（左側面から見た車体）
+void drawPitchIndicator(float x, float y, float pitchDeg) {
+  float w = 75;
+  float h = tan(radians(constrain(pitchDeg, -25, 25))) * w / 2;
+
+  // タイトル
   fill(180);
-  textAlign(LEFT,TOP);
+  textAlign(LEFT, TOP);
   textSize(14);
-  text("PITCH",x,y-20);
-  stroke(120);
-  line(x,y,x+60,y);
-  float h=map(constrain(pitchDeg,-20,20), -20,20, 18,-18);
-  stroke(0,255,100);
+  text("PITCH  SIDE", x, y - 30);
+
+  // 水平基準
+  stroke(100);
+  strokeWeight(1);
+  line(x, y, x + w, y);
+
+  // 傾斜線
+  stroke(0, 255, 100);
   strokeWeight(3);
-  line(x, y+h, x+60, y-h);
+  line(x, y + h, x + w, y - h);
+
+  // 前後方向
+  fill(160);
+  textAlign(CENTER, TOP);
+  textSize(10);
+  text("BACK", x, y + 24);
+  text("FRONT", x + w, y + 24);
+
+  // 角度
   fill(255);
-  textSize(12);
-  text(nf(pitchDeg,1,1)+"°", x, y+15);
+  textAlign(LEFT, CENTER);
+  textSize(14);
+  text(nf(pitchDeg, 1, 1) + "°", x + w + 18, y);
+
   strokeWeight(1);
 }
-// 左右傾き表示
-void drawRollIndicator(float x, float y, float rollDeg){
+// 左右傾き（後方から見た車体）
+void drawRollIndicator(float x, float y, float rollDeg) {
+  float w = 75;
+  float h = tan(radians(constrain(rollDeg, -25, 25))) * w / 2;
+
+  // タイトル
   fill(180);
-  textAlign(LEFT,TOP);
+  textAlign(LEFT, TOP);
   textSize(14);
-  text("ROLL",x,y-20);
-  stroke(120);
-  line(x,y,x+60,y);
-  float h=map(constrain(rollDeg,-20,20), -18,18, -18,18);
-  stroke(0,255,100);
+  text("ROLL  REAR", x, y - 30);
+
+  // 水平基準
+  stroke(100);
+  strokeWeight(1);
+  line(x, y, x + w, y);
+
+  // 傾斜線
+  stroke(0, 255, 100);
   strokeWeight(3);
-  line(x, y-h, x+60, y+h);
+  line(x, y - h, x + w, y + h);
+
+  // 左右方向
+  fill(160);
+  textAlign(CENTER, TOP);
+  textSize(10);
+  text("LEFT", x, y + 24);
+  text("RIGHT", x + w, y + 24);
+
+  // 角度
   fill(255);
-  textSize(12);
-  text(nf(rollDeg,1,1)+"°", x, y+15);
+  textAlign(LEFT, CENTER);
+  textSize(14);
+  text(nf(rollDeg, 1, 1) + "°", x + w + 18, y);
+
   strokeWeight(1);
 }
