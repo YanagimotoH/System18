@@ -38,13 +38,3 @@ bool detection() {
   return sensors.distanceCm >= 0 &&
          sensors.distanceCm <= TARGET_DETECTION_RANGE_CM;
 }
-
-// 旧来の基本走行補助。現行の状態機械ではloop()から直接は呼び出さない。
-void transport() {
-  if (detection()) {
-    stopMotors();
-    state = SEARCH;
-  } else {
-    moveForward(FORWARD_SPEED);
-  }
-}

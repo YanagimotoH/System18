@@ -1,12 +1,9 @@
 #include <Arduino.h>
 #include "RobotConfig.h"
 
-// 探索の旋回は常に右回りだけで行う（左へ回るのは候補検出直後の微調整だけ）。
-//   1) 今の向きから右へ45度ずつ6回(270度)回りながら距離を見る
-//   2) 続けて探索の前進方向の左端(前進方向-SEARCH_FORWARD_SPREAD_DEG)まで右回りで進む
-//   3) 前進方向±SEARCH_FORWARD_SPREAD_DEGのランダムな向きへ右回りで向き、1秒前進する
-// 方位が増える向きはロボットごとに違うため、右回り基準の角度はrightOf()で計算する。
-static float searchScanStartDeg = -1.0f; // 今回の回転確認を始めた向き（-1は未記録）
+// 探索開始時の方位合わせと通常の右旋回に同じ制限時間を使う。
+static bool searchTurnActive = false;
+static unsigned long searchSpinLastTime = 0;
 static bool searchForwarding = false;
 static bool searchAiming = false;          // 前進する向きへ旋回中
 static float searchAimHeadingDeg = NORTH_HEADING_DEG; // 今回の前進方位
@@ -15,21 +12,22 @@ static bool searchInitialized = false;
 static float searchTravelHeadingDeg = NORTH_HEADING_DEG; // 探索で前進する向き
 static bool turningAway = false;    // 動体から向きを変えている間だけtrue
 
-// 対象候補の確認（右回転で検出 → 少し左へ戻す → 2秒停止して判定）
-static uint8_t probeStep = 0;                 // 0:候補待ち、1:少し左へ旋回中、2:停止して判定中
-static unsigned long probeStartTime = 0;      // 各段階の開始時刻
+// 対象候補の確認（検出 → 中心探索 → 最短距離の方位へ戻る → 停止して判定）
+static uint8_t probeStep = 0;                 // 0:候補待ち、2:中心探索、3:向き直り、1:停止判定、4:探索再開
+static unsigned long probeStartTime = 0;      // 初検知時刻。中心探索から停止判定まで共通
 static unsigned long probeLastSampleTime = 0; // 停止中に最後に測定した時刻
 static int probeNearestCm = 0;
 static int probeFarthestCm = 0;
 static uint8_t probeHits = 0;                 // 停止中に候補を検出できた回数
-static uint8_t probeMisses = 0;               // 停止中に候補を見失った回数
 static unsigned long turnAwayBeepTime = 0;    // 動体を見つけた時のブザー基準時刻
 static bool secondBeepPending = false;
 
-// カップ中心を探す用
-static unsigned long searchSpinTargetMs = 0;  // 今回の回転確認で回す時間（0は未開始）
-static unsigned long searchSpunMs = 0;        // 回した時間（停止中は加算しない）
-static unsigned long searchSpinLastTime = 0;
+// カップ中心探索用
+static int centerMinDistance = 0;
+static float centerBestHeading = 0.0f;
+static uint8_t centerMissCount = 0;
+static uint8_t centerRiseCount = 0;
+
 
 // ライン回避の状態
 static bool avoidInitialized = false;
@@ -61,7 +59,7 @@ static void pickSearchAim(int minOffsetDeg) {
 
 // 探索の前進方向を指定して探索パターンを初期化する。
 void resetSearchPattern(float travelHeadingDeg) {
-  searchSpinTargetMs = 0;
+  searchTurnActive = false;
   searchForwarding = false;   // 前進中かどうか
   searchTravelHeadingDeg = travelHeadingDeg;
   // 開始直後・ライン回避直後は向きがほぼ前進方向なので、右側(0～+SPREAD)だけから選び、左回りを避ける。
@@ -70,7 +68,7 @@ void resetSearchPattern(float travelHeadingDeg) {
   searchInitialized = true;   // 探索パターンを初期化済み
   avoidInitialized = false;   // ライン回避中ではない
   probeStep = 0;              // 対象候補の確認待ち
-  probeHits = probeMisses = 0;
+  probeHits = 0;
   turningAway = false;        // 動体から向きを変えている間だけtrue
   secondBeepPending = false;
 }
@@ -94,7 +92,7 @@ int targetDistance() {
 // 1音目のブザーを鳴らし、70ms後に2音目を鳴らす。
 static void startTurnAway(unsigned long now) {
   probeStep = 0;
-  probeHits = probeMisses = 0;
+  probeHits = 0;
   turningAway = true;
   stopMotors();
   tone(buzzerPin, 1200, 70);  // 1音目
@@ -102,17 +100,31 @@ static void startTurnAway(unsigned long now) {
   turnAwayBeepTime = now;
   searchForwarding = false;
   searchAiming = true;
-  searchSpinTargetMs = 0;
+  searchTurnActive = false;
 
   const float heading = readHeadingDeg();
   searchAimHeadingDeg = rightOf(heading >= 0.0f ? heading : searchTravelHeadingDeg, 90.0f);
 }
 
+static void beginStationaryProbe(unsigned long now) {
+  stopMotors();
+  probeStep = 1;
+  probeLastSampleTime = now;
+  probeHits = 0;
+}
+
+// 検出不足の直後に同じ候補の判定を繰り返さず、通常の右旋回を再開する。
+static bool resumeScanAfterMiss(unsigned long now) {
+  probeStep = 4;
+  probeLastSampleTime = now;
+  searchAiming = false;
+  searchForwarding = false;
+  return false;
+}
+
 // 探索中の対象を確認する。
-// 右回転中にSEARCH_DETECTION_LIMIT_CM以内を測定したら、
-// SEARCH_PROBE_HOLD_MS停止して距離を見る。
-// 距離がほぼ変わらず検出が続けばカップとしてAPPROACHへ、
-// 距離が変わる・見失うなら動体として右へ90度向きを変え、探索を続ける。
+// 中心に向き直って停止した後、有効な測定値の最大差だけで動体を判定する。
+// 未検出は読み飛ばし、検出回数が足りなければ回避せずに探索を続ける。
 static bool checkSearchCandidate() {
   const unsigned long now = millis();
   if (turningAway) { // turningAway中は、2音目のブザーが鳴るまで旋回を止める。
@@ -127,15 +139,43 @@ static bool checkSearchCandidate() {
     }
     return false;  // 2音目が終わったので、search() の旋回に進む
   }
-  // 0: 右回転中の候補待ち。検出したらその場で停止し、判定へ進む。
+  if (probeStep == 4) {
+    if (now - probeLastSampleTime < 200UL) return false;
+    probeStep = 0;
+  }
+
+  // 0: 方位を取得できない場合も、現在の向きで停止判定を始める。
   if (probeStep == 0) {
-    if (!sensors.targetDetected) return false;
-    probeStep = 2;
-    probeStartTime = now;
-    rotateInPlace(ROTATE_SPEED);
+      if (!sensors.targetDetected) return false;
+
+      probeStartTime = now;
+      float heading = readHeadingDeg();
+      if (heading < 0.0f) {
+          beginStationaryProbe(now);
+          return true;
+      }
+
+      centerMinDistance = sensors.distanceCm;
+      centerBestHeading = heading;
+      centerMissCount = 0;
+      centerRiseCount = 0;
+
+      probeStep = 2;
+
+      rotateInPlace(SEARCH_SLOW_SPEED);
+      return true;
+  }
+
+  const unsigned long elapsed = now - probeStartTime;
+  if (probeStep != 1 && elapsed >= SEARCH_DECISION_MS) {
+    return resumeScanAfterMiss(now);
+  }
+  if (probeStep != 1 && elapsed >= SEARCH_ALIGN_END_MS) {
+    beginStationaryProbe(now);
     return true;
   }
-  // 1: 停止して判定。SEARCH_PROBE_HOLD_MSの間、距離を測り続ける。
+
+  // 1: 停止中の測定だけを比較する。向き直る前の測定値は含めない。
   if (probeStep == 1) {
     stopMotors();
     if (now - probeLastSampleTime >= SEARCH_PROBE_SAMPLE_MS) {
@@ -153,100 +193,147 @@ static bool checkSearchCandidate() {
           startTurnAway(now); // 停止中に距離が変わった: 動体
           return true;
         }
-      } else if (++probeMisses > SEARCH_PROBE_MAX_MISS) {
-        startTurnAway(now);   // 候補を見失った: 動体
-        return true;
       }
     }
-    if (now - probeStartTime >= SEARCH_PROBE_HOLD_MS) {
-      if (probeHits >= SEARCH_PROBE_MIN_HITS) {
-        // 2秒間ほぼ動かず検出し続けた: カップと判断して接近する。
-        probeStep = 0;
-        state = APPROACH;
-      } else {
-        startTurnAway(now);
-      }
+    // 測定周期が長いときも、期限間際まで3回目の測定を待たない。
+    const uint8_t requiredHits = elapsed >= SEARCH_PROBE_FINAL_MS
+                                   ? SEARCH_PROBE_MIN_HITS : SEARCH_PROBE_EARLY_HITS;
+    if (probeHits >= requiredHits) {
+      probeStep = 0;
+      state = APPROACH;
+      approachTarget();
+    } else if (elapsed >= SEARCH_DECISION_MS) {
+      return resumeScanAfterMiss(now);
     }
-  return true;
-  }
-  // 2: 検出後も右回転を続け、時間が来たら停止して判定へ進む。
-  if (now - probeStartTime < SEARCH_CONTINUE_MS) {
-    rotateInPlace(ROTATE_SPEED);
     return true;
   }
-  stopMotors();
-  // 固定方位モードでは、続けて回った分を推定方位へ反映する。
-  fixedHeadingAdjust(FIXED_HEADING_DEG_PER_MS * (float)(now - probeStartTime));
-  probeStep = 1;                         // 停止して判定する段階へ
-  probeStartTime = now;
-  probeLastSampleTime = now;
-  probeHits = probeMisses = 0;
-  return true;
+  // 2: 低速旋回しながらカップ中心を探す
+  if (probeStep == 2) {
+
+      rotateInPlace(SEARCH_SLOW_SPEED);
+
+      if (sensors.targetDetected) {
+
+          int d = sensors.distanceCm;
+          centerMissCount = 0;
+
+          if (d < centerMinDistance) {
+              float heading = readHeadingDeg();
+
+              if (heading >= 0.0f) {
+                  centerMinDistance = d;
+                  centerBestHeading = heading;
+              }
+
+              centerRiseCount = 0;
+
+          } else if (d >= centerMinDistance
+                          + SEARCH_CENTER_DIFF_CM) {
+              centerRiseCount++;
+
+          } else {
+              centerRiseCount = 0;
+          }
+
+      } else {
+          centerMissCount++;
+          centerRiseCount = 0;
+      }
+
+      // 中心を通過したと判断
+      if (centerRiseCount >= SEARCH_CENTER_RISE_MAX ||
+          centerMissCount >= SEARCH_CENTER_MISS_MAX ||
+          elapsed >= SEARCH_SCAN_END_MS) {
+          probeStep = 3;
+      } else {
+          return true;
+      }
+  }
+  // 3: 最短距離を記録した方位へ戻る
+  if (probeStep == 3) {
+      float heading = readHeadingDeg();
+
+      if (heading < 0.0f) {
+          beginStationaryProbe(now);
+          return true;
+      }
+
+      float error = centerBestHeading - heading;
+
+      while (error > 180.0f) error -= 360.0f;
+      while (error < -180.0f) error += 360.0f;
+
+      // 最短距離の方位に到達
+      if (fabs(error) <= SEARCH_CENTER_TOLERANCE) {
+          beginStationaryProbe(now);
+          return true;
+      }
+
+      // 低速で方位を修正
+      if (error * getHeadingRotationSign() > 0) {
+          rotateInPlace(SEARCH_SLOW_SPEED);
+      } else {
+          drive(-SEARCH_SLOW_SPEED, SEARCH_SLOW_SPEED);
+      }
+
+      return true;
+  }
+  return false;
 }
 
-// 右回りで確認 → 前進方向±30度のランダムな向きへ右回りで向く → 1秒前進、を繰り返す。
+// 対象を検出したら中心合わせ・判定を優先し、通常は右旋回と1秒前進を繰り返す。
 void search() {
   if (!searchInitialized) resetSearchPattern();
-  if (checkSearchCandidate()) return;
-
-  if (searchAiming) {
-    if (turnRightToHeading(searchAimHeadingDeg)) {
-      searchAiming = false;
-      searchForwarding = !turningAway;
-      if (turningAway) {
-        searchSpinTargetMs = 0;
-      }
-      turningAway = false;
-      searchPhaseStartTime = millis();
-    }
+  if (checkSearchCandidate()) {
+    searchTurnActive = false;
     return;
   }
 
+  const unsigned long now = millis();
   if (searchForwarding) {
-    if (millis() - searchPhaseStartTime < 1000UL) {
+    if (now - searchPhaseStartTime < 1000UL) {
       moveForward(FORWARD_SPEED);
       return;
     }
-    stopMotors();
     searchForwarding = false;
-    searchSpinTargetMs = 0;
-    return;
   }
 
-  // 回転確認の開始方位を記録する（方位が取れない間は旋回せず待つ）。
-  const unsigned long now = millis();
-  if (searchSpinTargetMs == 0) {
-    pickSearchAim(-SEARCH_FORWARD_SPREAD_DEG);
-    float diffDeg = 0.0f;
-    const float h = readHeadingDeg();
-    if (h >= 0.0f) {
-      diffDeg = (searchAimHeadingDeg - h) * getHeadingRotationSign();
-      while (diffDeg > 180.0f) diffDeg -= 360.0f;
-      while (diffDeg < -180.0f) diffDeg += 360.0f;
-    }
-    float totalDeg = 360.0f + diffDeg;
-    if (totalDeg < 270.0f) totalDeg = 270.0f;
-    searchSpinTargetMs = (unsigned long)(totalDeg * (float)ROTATE_180_TIME_MS / 180.0f);
-    searchSpunMs = 0;
+  if (!searchTurnActive) {
+    searchTurnActive = true;
+    searchPhaseStartTime = now;
     searchSpinLastTime = now;
   }
-  // 回している間だけ時間を加算する
-  const unsigned long dt = now - searchSpinLastTime;
-  searchSpinLastTime = now;
-  if (dt <= FIXED_HEADING_MAX_STEP_MS) {
-    searchSpunMs += dt;
-    fixedHeadingAdjust(FIXED_HEADING_DEG_PER_MS * (float)dt); // 固定方位モードの推定方位へ反映
+  const bool timedOut = now - searchPhaseStartTime >= SEARCH_TURN_MS;
+
+  if (searchAiming) {
+    // 方位を通り過ぎても、次の一周を待たずに前進する。
+    if (!timedOut && !turnRightToHeading(searchAimHeadingDeg)) return;
+    searchAiming = false;
+    if (turningAway) {
+      turningAway = false;
+      // 動体を避けた後は、残り時間だけ右旋回して周囲を確認する。
+      if (!timedOut) {
+        searchSpinLastTime = now;
+        rotateInPlace(ROTATE_SPEED);
+        return;
+      }
+    }
+  } else {
+    const unsigned long dt = now - searchSpinLastTime;
+    searchSpinLastTime = now;
+    if (dt <= FIXED_HEADING_MAX_STEP_MS) {
+      fixedHeadingAdjust(FIXED_HEADING_DEG_PER_MS * (float)dt);
+    }
+    if (!timedOut) {
+      rotateInPlace(ROTATE_SPEED);
+      return;
+    }
   }
 
-  if (searchSpunMs >= searchSpinTargetMs) {
-    // 1回転して前進方位付近を向いた: そのまま前進する。
-    stopMotors();
-    searchSpinTargetMs = 0;
-    searchForwarding = true;
-    searchPhaseStartTime = now;
-    return;
-  }
-  rotateInPlace(ROTATE_SPEED);
+  searchTurnActive = false;
+  searchForwarding = true;
+  searchPhaseStartTime = now;
+  moveForward(FORWARD_SPEED);
 }
 
 static uint8_t cupMissCount = 0;
@@ -352,7 +439,7 @@ void avoidObstacle() {
 
   const unsigned long now = millis();
 
-  // 例外処理: 回避が長引いた場合は探索へ抜ける。
+  // 例外処理:回避が長引いた場合は探索へ抜ける。
   if (now - avoidStartTime >= AVOID_MAX_MS) {
     avoidEndTime = now;
     resumeSearch(); // 停止し、探索状態へ戻す（avoidInitializedも解除される）

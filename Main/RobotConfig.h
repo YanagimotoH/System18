@@ -19,7 +19,7 @@ enum FloorColor {
     FLOOR_RED,     // 赤チームの領域
     FLOOR_BLUE     // 青チームの領域
 };
-const FloorColor MY_TEAM_COLOR = FLOOR_BLUE; // ロボットの所属チーム色
+const FloorColor MY_TEAM_COLOR = FLOOR_RED; // ロボットの所属チーム色
 
 // センサーのデータを格納する構造体
 struct SensorData {
@@ -58,18 +58,17 @@ const int32_t COMPASS_CAL_MIN_RANGE = 50;         // 方位校正でXY各軸に�
   #error "ROBOT_NUMBER must be 1, 2 or 3"
 #endif
 
-// 超音波センサのピン番号
+// ピン番号
 const int trig = 2; // 超音波センサのトリガーピン
 const int echo = 4; // 超音波センサのエコーピン
-
 const int buzzerPin = 3; // ブザーを接続するピン
 
 // 距離・速度の設定
 const int OBSTACLE_LIMIT_CM = 100; // 障害物と判定する距離の閾値
 const int APPROACH_LIMIT_CM = 3; // 目標に接近する距離の閾値
-const int TARGET_DETECTION_RANGE_CM = 70; // 0～100cm内の物体だけカップ候補として確認
+const int TARGET_DETECTION_RANGE_CM = 100; // 0～100cm内の物体だけカップ候補として確認
 const int FORWARD_SPEED = 170; // 前進速度（探索・接近・後退・ライン脱出で共通）
-const int ROTATE_SPEED = 150; // 方位旋回速度
+const int ROTATE_SPEED = 140; // 方位旋回速度
 const unsigned long ROTATE_180_TIME_MS = FIXED_ROTATE_180_TIME_MS; // 180度回転時間（ロボット別の固定値を使用）
 // 基準方位を記録するときはロボットをコース北へ向ける。以後は北=0°の相対方位。
 // 東=90°、南=180°、西=270°。
@@ -117,20 +116,29 @@ const unsigned long AVOID_REENTRY_MS = 3000UL;
 const uint8_t AVOID_REENTRY_MAX = 3;
 
 // ---- 探索 ----
-// 探索中の旋回は常に右回りだけで行う（左へ回るのは候補検出直後の微調整だけ）。
-// 現在の向きから右へ回って確認した後、探索の前進方向を中心に左右この角度の範囲でランダムな向きへ前進する。
-const int SEARCH_FORWARD_SPREAD_DEG = 30;
+const unsigned long SEARCH_TURN_MS = 2000UL;  // 探索の右旋回は最長2秒で前進に移る
+const int SEARCH_FORWARD_SPREAD_DEG = 30;     // 探索開始時に右へ向きを変える角度の上限
 // 右回転中にこの距離以内(OBSTACLE_LIMIT_CM)を測定したら、探索の対象候補として確認に入る。
 const int SEARCH_DETECTION_LIMIT_CM = OBSTACLE_LIMIT_CM;
-const unsigned long SEARCH_CONTINUE_MS = 1UL;   // カップ検出後、右回転を続ける時間
+// const unsigned long SEARCH_CONTINUE_MS = 1UL;   // カップ検出後、右回転を続ける時間
 
-// 左へ戻した後の停止時間。この間の距離変化で、静止したカップか動体かを判定する。
-const unsigned long SEARCH_PROBE_HOLD_MS = 1000UL;
+// カップ中心探索用
+const int SEARCH_SLOW_SPEED = 70;          // 低速旋回速度
+const int SEARCH_CENTER_DIFF_CM = 10;       // 最短距離からの増加量
+const int SEARCH_CENTER_MISS_MAX = 3;      // 連続未検出の上限
+const int SEARCH_CENTER_RISE_MAX = 5;      // 距離増加の連続確認回数
+// 初検知からの経過時間で区切り、向き直りが長引いても停止判定の時間を残す。
+const unsigned long SEARCH_DECISION_MS = 1000UL;
+const unsigned long SEARCH_SCAN_END_MS = SEARCH_DECISION_MS / 4;
+const unsigned long SEARCH_ALIGN_END_MS = SEARCH_DECISION_MS / 2;
+const unsigned long SEARCH_PROBE_FINAL_MS = SEARCH_DECISION_MS * 8 / 10; // 残り2割は安定した2回の検出で決定
+const float SEARCH_CENTER_TOLERANCE = 2.0f;
+
 const unsigned long CARRY_STRAIGHT_MS = 2000UL;    // ゴール方向を向いた直後、補正せずに直進する時間
 const unsigned long SEARCH_PROBE_SAMPLE_MS = 80UL; // 停止中の測定間隔
-const int SEARCH_PROBE_VARIATION_CM = 3;           // 停止中の距離変化がこれを超えたら動体
-const uint8_t SEARCH_PROBE_MAX_MISS = 3;           // 停止中に候補を見失ってよい測定回数（超えたら動体）
-const uint8_t SEARCH_PROBE_MIN_HITS = 5;           // カップと判断するのに必要な検出回数
+const int SEARCH_PROBE_VARIATION_CM = 3;           // 停止中の有効な距離の最大値と最小値の差がこれを超えた場合のみ動体
+const uint8_t SEARCH_PROBE_EARLY_HITS = 3;        // 距離が安定していれば期限前に接近する
+const uint8_t SEARCH_PROBE_MIN_HITS = 2;          // 距離を比較できる最低回数
 bool isLineContact(RobotState s); // 状態sでラインを踏んだとみなす床色かを返す
 void beginAvoid(RobotState from); // ライン接触の回避を開始する（回避後はfromの続きへ戻る）
 void beginGoal();
@@ -174,7 +182,6 @@ void rotateInPlace(int speed); // 指定速度でその場旋回する
 int distance(); // 超音波センサから距離をcm単位で取得する
 bool isObstacle(int distanceCm); // 距離が障害物判定範囲内か返す
 bool detection(); // 現在の距離が対象検出範囲内か返す
-void transport(); // 対象がなければ前進し、検出時に停止する
 
 // Exploration.inoの関数の宣言
 void search(); // 探索走行と対象候補の確認を行う

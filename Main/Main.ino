@@ -104,6 +104,7 @@ void checkButton() {
       //const bool calibrated = false;
       if (!calibrated) enableFixedHeadingMode();
       startupStage = 2;
+      // エラー（方位構成失敗時に固定方位モードへ）
       const char* status = calibrated
                                ? "ID=1,STATUS=COMPASS_CALIBRATED"
                                : "ID=1,STATUS=COMPASS_FIXED_MODE";
@@ -141,6 +142,7 @@ void checkButton() {
             // 方位基準の取得に失敗した場合は走行させない
             robotEnabled = false;
             stopMotors();
+            // エラー（基本方位の取得失敗）
             Serial1.println("ID=1,STATUS=HEADING_REFERENCE_FAILED");
         }
     } else {
@@ -189,6 +191,7 @@ void receiveCommand() {
           robotEnabled = true;
           state = SEARCH;
           resetSearchPattern();
+          // エラー（校正前などに走行開始を要求された場合）
           Serial1.println("ID=1,STATUS=STARTED");
         } else {
           Serial1.println("ID=1,STATUS=CALIBRATE_FIRST");
