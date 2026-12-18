@@ -10,12 +10,12 @@ void readSensorData(int id) {
     String line = ports[id].readStringUntil('\n');
     
     //デバッグ
-    if (line != null) {
+    /*if (line != null) {
       println(
         "配列番号=" + id +
         " 受信データ=" + trim(line)
       );
-    }
+    }*/
 
     // まだ改行までのデータが届いていない場合は次の処理へ進む
     if (line == null) continue;
@@ -104,15 +104,11 @@ void readSensorData(int id) {
         // 右モーターの出力値を受信
         motorRight[id] = int(value);
       } else if (key.equals("ACC_X")) {
-        // X軸の加速度を受信
         ax[id] = float(value);
-
-        // 平地でのX軸の値を基準に傾きを計算
-        float flatAx = -50.0;
-
-        // 加速度の値を角度に変換（暫定計算）
-        pitch[id] = -degrees(asin(constrain((ax[id] - flatAx) / 16384.0, -1.0, 1.0)));
-
+      } else if (key.equals("ACC_Y")) {
+        ay[id] = float(value);
+      } else if (key.equals("ACC_Z")) {
+        az[id] = float(value);
       } else if (key.equals("R")) {
         // RGB値
         sensorColor[id][0] = constrain((int)float(value), 0, 255);
@@ -151,17 +147,25 @@ void readSensorData(int id) {
             println("Zumo " + robotIds[id] + ": 山登り完了！");
           }
         }
-
       } else if (key.equals("FACING")) {
-        // 現在の方角を保存する
+        // 現在の方角を保存
         facing[id] = value;
-
       } else if (key.equals("DELTA_DEG")) {
-        // 基準方位からの角度差を保存する
+        // 基準方位からの角度差を保存
         deltaDeg[id] = float(value);
-      }
+      } //if文を閉じる
     } // for文を閉じる
-
+    // 3軸加速度から姿勢角を計算
+    float norm = sqrt(ax[id]*ax[id] + ay[id]*ay[id] + az[id]*az[id]);
+    
+    if (norm > 0) {
+      float newPitch = degrees(atan2(-ax[id], sqrt(ay[id]*ay[id] + az[id]*az[id])));
+      float newRoll = degrees(atan2(ay[id], az[id]));
+    
+      // 表示の揺れを抑える
+      pitch[id] = lerp(pitch[id], newPitch, 0.2);
+      roll[id] = lerp(roll[id], newRoll, 0.2);
+    }
     // 正しいロボットからデータを受信したことを記録する
     received[id] = true;
 

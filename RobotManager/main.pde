@@ -131,6 +131,11 @@ void draw() {
         millis() - lastReceiveTime[i] > TIMEOUT_MS) {
       running[i] = false;
     }
+    
+    // FPSを1秒ごとに表示
+    if (frameCount % 60 == 0) {
+      println("FPS: " + nf(frameRate, 1, 1));
+    }
   }
 
   // 画面を4分割する区切り線を描画する
